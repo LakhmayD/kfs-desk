@@ -76,7 +76,11 @@ lazy_static::lazy_static! {
         // KFS Desk: журнал сеансов и учёт компьютеров на сервере KafeSoft.
         ("api-server".to_owned(), "https://desk.kafe-soft.kz".to_owned()),
     ]));
-    pub static ref OVERWRITE_SETTINGS: RwLock<HashMap<String, String>> = Default::default();
+    // KFS Desk: прямой доступ по IP (мимо сервера KafeSoft) выключен намертво:
+    // все подключения идут через сервер — проверка техника и журнал.
+    pub static ref OVERWRITE_SETTINGS: RwLock<HashMap<String, String>> = RwLock::new(HashMap::from([
+        ("direct-server".to_owned(), "N".to_owned()),
+    ]));
     pub static ref DEFAULT_DISPLAY_SETTINGS: RwLock<HashMap<String, String>> = Default::default();
     pub static ref OVERWRITE_DISPLAY_SETTINGS: RwLock<HashMap<String, String>> = Default::default();
     pub static ref DEFAULT_LOCAL_SETTINGS: RwLock<HashMap<String, String>> = Default::default();
