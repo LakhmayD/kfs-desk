@@ -241,6 +241,15 @@ jobs:
         run: |
           # KFS: ошибку шага выводим в публичную пометку, скачивание повторяем.
           trap { Write-Output "::error title=KFS engine step failed::$(($_ | Out-String) -replace '%','%25' -replace "`r",'' -replace "`n",'%0A')"; break }
+          # KFS: subosito иногда не кладёт flutter в PATH — добавляем сами.
+          if (-not (Get-Command flutter -ErrorAction SilentlyContinue)) {
+            $fr = "${{ steps.flutter.outputs['CACHE-PATH'] }}"
+            if (-not $fr -or -not (Test-Path "$fr\bin\flutter.bat")) { $fr = "C:\hostedtoolcache\windows\flutter\stable-${{ env.FLUTTER_VERSION }}-x64" }
+            if (-not (Test-Path "$fr\bin\flutter.bat")) { throw "flutter not found (CACHE-PATH='${{ steps.flutter.outputs['CACHE-PATH'] }}')" }
+            $env:Path = "$fr\bin;$env:Path"
+            Add-Content -Path $env:GITHUB_PATH -Value "$fr\bin"
+            Write-Output "flutter added to PATH: $fr\bin"
+          }
           flutter doctor -v
           flutter precache --windows
           if ($LASTEXITCODE -ne 0) { throw "flutter precache exited with $LASTEXITCODE" }
