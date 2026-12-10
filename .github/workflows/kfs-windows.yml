@@ -245,7 +245,13 @@ jobs:
           if (-not (Get-Command flutter -ErrorAction SilentlyContinue)) {
             $fr = "${{ steps.flutter.outputs['CACHE-PATH'] }}"
             if (-not $fr -or -not (Test-Path "$fr\bin\flutter.bat")) { $fr = "C:\hostedtoolcache\windows\flutter\stable-${{ env.FLUTTER_VERSION }}-x64" }
-            if (-not (Test-Path "$fr\bin\flutter.bat")) { throw "flutter not found (CACHE-PATH='${{ steps.flutter.outputs['CACHE-PATH'] }}')" }
+            if (-not (Test-Path "$fr\bin\flutter.bat")) {
+              # Запасной путь: ставим Flutter сами из официального репозитория, нужной версии.
+              Write-Output "flutter missing at $fr, cloning ${{ env.FLUTTER_VERSION }}"
+              if (Test-Path $fr) { Remove-Item -Recurse -Force $fr }
+              git clone --depth 1 --branch ${{ env.FLUTTER_VERSION }} https://github.com/flutter/flutter.git $fr
+              if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$fr\bin\flutter.bat")) { throw "flutter not found and clone failed ($fr)" }
+            }
             $env:Path = "$fr\bin;$env:Path"
             Add-Content -Path $env:GITHUB_PATH -Value "$fr\bin"
             Write-Output "flutter added to PATH: $fr\bin"
