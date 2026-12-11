@@ -5248,12 +5248,26 @@ pub fn check_if_retry(msgtype: &str, title: &str, text: &str, retry_for_relay: b
                 && !text.to_lowercase().contains("manually")
                 && !text.to_lowercase().contains("restricted")
                 && !text.to_lowercase().contains("incoming only")
-                && !text.to_lowercase().contains("not allowed")))
+                && !text.to_lowercase().contains("not allowed")
+                // KFS Desk: отказ сервера KFS (не вошёл техник, нет доступа) — не временный сбой,
+                // повтор только прячет понятный текст за «deadline has elapsed».
+                && !text.contains("KFS")))
 }
 
 #[cfg(test)]
 mod retry_tests {
     use super::check_if_retry;
+
+    #[test]
+    fn kfs_refusal_is_not_retryable() {
+        assert!(!check_if_retry(
+            "error",
+            "Connection Error",
+            "Войдите в KFS Desk под учёткой техника KafeSoft",
+            false
+        ));
+        assert!(!check_if_retry("error", "Connection Error", "Сервер KFS недоступен, попробуйте позже", false));
+    }
 
     #[test]
     fn incoming_only_error_is_not_retryable() {
