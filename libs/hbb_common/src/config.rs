@@ -80,6 +80,10 @@ lazy_static::lazy_static! {
     // все подключения идут через сервер — проверка техника и журнал.
     pub static ref OVERWRITE_SETTINGS: RwLock<HashMap<String, String>> = RwLock::new(HashMap::from([
         ("direct-server".to_owned(), "N".to_owned()),
+        // KFS Desk: одноразового пароля нет. Без постоянного пароля (его задаёт
+        // владелец кассы) вход только через «Принять» на кассе — техник видит
+        // «ждём подтверждения», а не поле пароля; и некому выманить код у кассира.
+        ("verification-method".to_owned(), "use-permanent-password".to_owned()),
     ]));
     pub static ref DEFAULT_DISPLAY_SETTINGS: RwLock<HashMap<String, String>> = Default::default();
     pub static ref OVERWRITE_DISPLAY_SETTINGS: RwLock<HashMap<String, String>> = Default::default();
