@@ -2286,6 +2286,7 @@ bool handleUriLink({List<String>? cmdArgs, Uri? uri, String? uriString}) {
   String? password;
   String? switchUuid;
   bool? forceRelay;
+  String? kfsTicket;
   var loginMethod = '';
   for (int i = 0; i < args.length; i++) {
     switch (args[i]) {
@@ -2340,12 +2341,25 @@ bool handleUriLink({List<String>? cmdArgs, Uri? uri, String? uriString}) {
       case '--relay':
         forceRelay = true;
         break;
+      case '--kfs-ticket':
+        kfsTicket = args[i + 1];
+        i++;
+        break;
       default:
         break;
     }
   }
   if (loginMethod == 'request-approval') {
     password = null;
+  }
+  if (type != null && id != null && kfsTicket != null) {
+    // KFS Desk: сначала входим по пропуску из панели, потом открываем подключение
+    // теми же аргументами (уже без пропуска).
+    final again = List<String>.from(args);
+    final k = again.indexOf('--kfs-ticket');
+    again.removeRange(k, k + 2);
+    kfsRedeemOpenTicket(kfsTicket).then((_) => handleUriLink(cmdArgs: again));
+    return true;
   }
   if (type != null && id != null) {
     switch (type) {
@@ -2399,6 +2413,33 @@ bool handleUriLink({List<String>? cmdArgs, Uri? uri, String? uriString}) {
   }
 
   return false;
+}
+
+/// KFS Desk: меняет одноразовый пропуск из панели на вход техника в программе.
+/// Не вышло — просто откроется обычное подключение (программа попросит войти).
+Future<void> kfsRedeemOpenTicket(String ticket) async {
+  try {
+    final url = await bind.mainGetApiServer();
+    if (url.trim().isEmpty) return;
+    final resp = await http.post(Uri.parse('$url/api/kfs/open-ticket'),
+        body: jsonEncode({
+          'ticket': ticket,
+          'id': await bind.mainGetMyId(),
+          'uuid': await bind.mainGetUuid(),
+        }));
+    final body = jsonDecode(decode_http_response(resp));
+    if (resp.statusCode == 200 && body is Map && body['access_token'] != null) {
+      await bind.mainSetLocalOption(
+          key: 'access_token', value: body['access_token']);
+      await bind.mainSetLocalOption(
+          key: 'user_info', value: jsonEncode(body['user'] ?? {}));
+      gFFI.userModel.refreshCurrentUser();
+    } else if (body is Map && body['error'] != null) {
+      showToast(body['error'].toString());
+    }
+  } catch (e) {
+    debugPrint('kfs open ticket: $e');
+  }
 }
 
 List<String>? urlLinkToCmdArgs(Uri uri) {
@@ -2498,6 +2539,9 @@ List<String>? urlLinkToCmdArgs(Uri uri) {
     }
   }
 
+  // KFS Desk: «Подключиться» из панели — одноразовый пропуск вместо второго входа.
+  final kfsTicket = queryParameters["kfs-ticket"];
+
   if (isMobile && id != null) {
     final forceRelay = queryParameters["relay"] != null;
     final password = queryParameters["password"];
@@ -2540,6 +2584,9 @@ List<String>? urlLinkToCmdArgs(Uri uri) {
     String? switch_uuid = param["switch_uuid"];
     if (switch_uuid != null) args.addAll(['--switch_uuid', switch_uuid]);
     if (param["relay"] != null) args.add("--relay");
+    if (kfsTicket != null && kfsTicket.isNotEmpty) {
+      args.addAll(['--kfs-ticket', kfsTicket]);
+    }
     return args;
   }
 
