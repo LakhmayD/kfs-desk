@@ -1,4 +1,4 @@
-name: KFS Desk Windows build (reusable)
+name: KFS Desk Windows + macOS build (reusable)
 
 on:
   workflow_call:
@@ -835,3 +835,137 @@ jobs:
           files: |
             ./SignOutput/rustdesk-*.exe
 
+
+  # KFS: Mac для техников (Apple M1/M2/M3). Пока без подписи Apple — подпись
+  # Developer ID и нотаризация добавятся, когда в Secrets появятся MACOS_*.
+  build-for-macOS:
+    name: aarch64-apple-darwin
+    runs-on: macos-26
+    needs: [generate-bridge]
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "12.3"
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Install build runtime
+        run: |
+          brew install llvm create-dmg gnu-sed
+          command -v pkg-config >/dev/null || brew install pkg-config
+
+      - name: Install NASM
+        run: |
+          wget -q https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/macosx/nasm-2.16.03-macosx.zip
+          echo "0d29bcd8a5fc617333f4549c7c1f93d1866a4a0915c40359e0a8585bb1a5aa75  nasm-2.16.03-macosx.zip" | shasum -a 256 -c -
+          unzip -q nasm-2.16.03-macosx.zip
+          sudo cp nasm-2.16.03/nasm /usr/local/bin/nasm
+          nasm --version
+
+      - name: Install flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ env.FLUTTER_MACOS_ARM_VERSION }}
+
+      - name: Keep CocoaPods for Flutter 3.44
+        run: flutter config --no-enable-swift-package-manager
+
+      - name: Workaround for flutter issue
+        shell: bash
+        run: |
+          cd "$(dirname "$(which flutter)")"
+          # https://github.com/flutter/flutter/issues/133533
+          gsed -i -e 's/_setFramesEnabledState(false);/\/\/_setFramesEnabledState(false);/g' ../packages/flutter/lib/src/scheduler/binding.dart
+
+      - name: Patch sources for Flutter 3.44
+        shell: bash
+        run: |
+          export PATH="$(brew --prefix gnu-sed)/libexec/gnubin:$PATH"
+          bash .github/patches/apply_flutter_3.44_source_patches.sh
+
+      - name: Get Flutter packages (lockfile enforced)
+        working-directory: flutter
+        run: flutter pub get --enforce-lockfile
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: ${{ env.MAC_RUST_VERSION }}
+          targets: aarch64-apple-darwin
+          components: "rustfmt"
+
+      - name: Restore bridge files
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: bridge-artifact-flutter-3.44
+          path: ./
+
+      - name: Setup vcpkg
+        uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
+        with:
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+          doNotCache: true
+
+      - name: Install vcpkg dependencies
+        env:
+          VCPKG_BINARY_SOURCES: clear
+        run: |
+          if ! $VCPKG_ROOT/vcpkg install --x-install-root="$VCPKG_ROOT/installed"; then
+            find "${VCPKG_ROOT}/" -name "*.log" | while read -r f; do echo "$f:"; cat "$f"; done
+            exit 1
+          fi
+
+      - name: Build KFS Desk
+        run: |
+          V="${MACOSX_DEPLOYMENT_TARGET}"
+          gsed -i -e "s/MACOSX_DEPLOYMENT_TARGET\=[0-9]*.[0-9]*/MACOSX_DEPLOYMENT_TARGET=${V}/" build.py
+          gsed -i -e "s/platform :osx, '.*'/platform :osx, '${V}'/" flutter/macos/Podfile
+          gsed -i -e "s/osx_minimum_system_version = \"[0-9]*.[0-9]*\"/osx_minimum_system_version = \"${V}\"/" Cargo.toml
+          gsed -i -e "s/MACOSX_DEPLOYMENT_TARGET = [0-9]*.[0-9]*;/MACOSX_DEPLOYMENT_TARGET = ${V};/" flutter/macos/Runner.xcodeproj/project.pbxproj
+          # Иконка KFS Desk из res/mac-icon.png
+          mkdir -p kfs.iconset
+          for s in 16 32 128 256 512; do
+            sips -z $s $s res/mac-icon.png --out kfs.iconset/icon_${s}x${s}.png >/dev/null
+            d=$((s*2)); sips -z $d $d res/mac-icon.png --out kfs.iconset/icon_${s}x${s}@2x.png >/dev/null
+          done
+          iconutil -c icns kfs.iconset -o flutter/macos/Runner/AppIcon.icns
+          ./build.py --flutter --hwcodec --unix-file-copy-paste --screencapturekit
+
+      - name: Check and seal the app
+        run: |
+          APP=./flutter/build/macos/Build/Products/Release/KFSDesk.app
+          test -x "$APP/Contents/MacOS/KFSDesk"
+          reported="$("$APP/Contents/MacOS/KFSDesk" --version || true)"
+          echo "version: $reported"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes:0:CFBundleURLSchemes:0' "$APP/Contents/Info.plist" | grep -qx kfsdesk
+          # service копируется после сборки — пересобираем подпись (ad-hoc), иначе macOS считает приложение повреждённым
+          codesign --force --deep -s - "$APP"
+          codesign --verify --deep --strict -vv "$APP"
+
+      - name: Create dmg
+        run: |
+          CREATE_DMG="$(readlink -f "$(command -v create-dmg)")"
+          gsed -i -e 's/MAXIMUM_UNMOUNTING_ATTEMPTS=3/MAXIMUM_UNMOUNTING_ATTEMPTS=7/' "$CREATE_DMG"
+          create-dmg --volname "KFS Desk" --icon "KFSDesk.app" 200 190 --hide-extension "KFSDesk.app" \
+            --window-size 800 400 --app-drop-link 600 185 \
+            KFSDesk-mac-arm64.dmg ./flutter/build/macos/Build/Products/Release/KFSDesk.app
+
+      - name: Upload dmg
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: kfsdesk-macos-arm64
+          path: KFSDesk-mac-arm64.dmg
+          if-no-files-found: error
+
+      - name: Publish Release
+        if: env.UPLOAD_ARTIFACT == 'true'
+        uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
+        with:
+          prerelease: true
+          tag_name: ${{ env.TAG_NAME }}
+          files: |
+            KFSDesk-mac-arm64.dmg
