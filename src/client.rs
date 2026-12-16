@@ -4846,10 +4846,18 @@ async fn send_login(
     trust: &mut crate::trusted_devices::client::Session,
     peer: &mut Stream,
 ) -> ResultType<()> {
-    let msg_out = lc
+    let mut msg_out = lc
         .read()
         .unwrap()
         .create_login_msg(os_username, os_password, password);
+    // KFS Desk: пропуск сервера KFS (пусто — касса спросит «Принять», как обычно).
+    let target_id = lc.read().unwrap().id.clone();
+    let grant = crate::kfs_grant::fetch(&target_id).await;
+    if !grant.is_empty() {
+        if let Some(message::Union::LoginRequest(lr)) = msg_out.union.as_mut() {
+            lr.kfs_grant = grant.into();
+        }
+    }
     let msg_out = trust.login(msg_out).await?;
     peer.send(&msg_out).await
 }

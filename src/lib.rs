@@ -69,6 +69,9 @@ mod ui_session_interface;
 
 mod hbbs_http;
 
+// KFS Desk: подключение без «Принять» по пропуску сервера KFS.
+pub mod kfs_grant;
+
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
 pub mod clipboard_file;
 

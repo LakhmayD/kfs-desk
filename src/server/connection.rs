@@ -3185,6 +3185,18 @@ impl Connection<'_> {
                 crate::get_builtin_option(keys::OPTION_ALLOW_LOGON_SCREEN_PASSWORD) == "Y"
                     && is_logon();
 
+            // KFS Desk: клиент разрешил галочкой, техник пришёл с верным пропуском сервера KFS —
+            // пускаем без «Принять». Окно сеанса с кнопкой «Отключить» на кассе остаётся.
+            if !self.terminal {
+                if let Some(g) = crate::kfs_grant::accept(&lr.kfs_grant) {
+                    if !self.send_logon_response_and_keep_alive().await {
+                        return false;
+                    }
+                    let shown = if g.name.is_empty() { g.tech.clone() } else { g.name.clone() };
+                    self.try_start_cm(lr.my_id.clone(), format!("{} (KafeSoft)", shown), self.authorized);
+                    return true;
+                }
+            }
             if (password::approve_mode() == ApproveMode::Click && !allow_logon_screen_password)
                 || password::approve_mode() == ApproveMode::Both && !password::has_valid_password()
             {

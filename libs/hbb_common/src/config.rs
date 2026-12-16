@@ -84,6 +84,9 @@ lazy_static::lazy_static! {
         // владелец кассы) вход только через «Принять» на кассе — техник видит
         // «ждём подтверждения», а не поле пароля; и некому выманить код у кассира.
         ("verification-method".to_owned(), "use-permanent-password".to_owned()),
+        // KFS Desk: окно сеанса на кассе (имя техника, «Отключить») скрыть нельзя никогда,
+        // в том числе при подключении без подтверждения.
+        ("allow-hide-cm".to_owned(), "N".to_owned()),
     ]));
     pub static ref DEFAULT_DISPLAY_SETTINGS: RwLock<HashMap<String, String>> = Default::default();
     pub static ref OVERWRITE_DISPLAY_SETTINGS: RwLock<HashMap<String, String>> = Default::default();
