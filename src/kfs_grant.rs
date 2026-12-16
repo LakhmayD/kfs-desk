@@ -61,7 +61,8 @@ pub async fn fetch(target_id: &str) -> Vec<u8> {
     let pure_id = target_id.split(|c| c == '@' || c == '?').next().unwrap_or("");
     let url = format!("{}/api/kfs/connect-grant", crate::ui_interface::get_api_server());
     let body = serde_json::json!({ "id": pure_id }).to_string();
-    let fut = crate::post_request(url, body, &format!("Authorization: Bearer {}", token));
+    let header = format!("Authorization: Bearer {}", token);
+    let fut = crate::post_request(url, body, &header);
     match hbb_common::tokio::time::timeout(std::time::Duration::from_secs(5), fut).await {
         Ok(Ok(text)) => serde_json::from_str::<serde_json::Value>(&text)
             .ok()
@@ -82,14 +83,11 @@ pub async fn fetch(target_id: &str) -> Vec<u8> {
 
 /// Галочка клиента на этой кассе.
 pub fn consent_given() -> bool {
-    #[cfg(windows)]
-    {
-        let base = std::env::var("ProgramData").unwrap_or_else(|_| "C:\\ProgramData".to_owned());
-        let p = std::path::Path::new(&base).join("KFS Desk").join(CONSENT_FILE);
-        return p.is_file();
+    if !cfg!(windows) {
+        return false;
     }
-    #[cfg(not(windows))]
-    false
+    let base = std::env::var("ProgramData").unwrap_or_else(|_| "C:\\ProgramData".to_owned());
+    std::path::Path::new(&base).join("KFS Desk").join(CONSENT_FILE).is_file()
 }
 
 /// Проверка подписи и содержимого (без галочки и без учёта одноразовости).
