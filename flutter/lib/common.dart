@@ -2543,6 +2543,14 @@ List<String>? urlLinkToCmdArgs(Uri uri) {
   final kfsTicket = queryParameters["kfs-ticket"];
 
   if (isMobile && id != null) {
+    if (kfsTicket != null && kfsTicket.isNotEmpty) {
+      // KFS Desk: сначала входим по пропуску из панели, потом подключаемся (уже без пропуска).
+      final again = uri.replace(
+          queryParameters: Map<String, String>.from(uri.queryParameters)
+            ..removeWhere((k, _) => k.toLowerCase() == 'kfs-ticket'));
+      kfsRedeemOpenTicket(kfsTicket).then((_) => urlLinkToCmdArgs(again));
+      return null;
+    }
     final forceRelay = queryParameters["relay"] != null;
     final password = queryParameters["password"];
     final loginMethod = requestApproval ? 'request-approval' : '';
